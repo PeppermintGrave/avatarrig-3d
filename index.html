@@ -336,6 +336,7 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+    import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
     import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
     const PROXY = 'https://roblox.mysticzxd0.workers.dev';
@@ -401,127 +402,99 @@
       return `https://t${i % 8}.rbxcdn.com/${hash}`;
     }
 
-    // Fetch texture via proxy, force opaque/clean alpha, and verify dimensions
-    async function fetchCdnTexture(hashOrUrl) {
-      const cleanHash = hashOrUrl.split('/').pop().split('?')[0];
-      const cdnUrl = hashOrUrl.startsWith('http') ? hashOrUrl : resolveCdnHash(cleanHash);
-      const res = await fetch(`${PROXY}/api/proxy?url=${encodeURIComponent(cdnUrl)}`);
-      if (!res.ok) return null;
+    // Rewrite texture hashes inside MTL directly to proxied CDN URLs
+    function rewriteMtlTextures(mtlText) {
+      return mtlText
+        .split(/
+?
+/)
+        .map((line) => {
+          const trimmed = line.trim();
+          const match = trimmed.match(/^(map_Kd|map_Ka|map_Ks|map_Bump|bump|map_d)\s+(.+)$/i);
+          if (!match) return line;
 
-      const blob = await res.blob();
-      const objUrl = URL.createObjectURL(blob);
-
-      return new Promise((resolve) => {
-        const img = new Image();
-        img.onload = () => {
-          const tex = new THREE.Texture(img);
-          tex.flipY = true;
-          tex.wrapS = THREE.ClampToEdgeWrapping;
-          tex.wrapT = THREE.ClampToEdgeWrapping;
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.needsUpdate = true;
-          URL.revokeObjectURL(objUrl);
-          resolve(tex);
-        };
-        img.onerror = () => {
-          URL.revokeObjectURL(objUrl);
-          resolve(null);
-        };
-        img.src = objUrl;
-      });
+          const directive = match[1];
+          const tokens = match[2].trim().split(/\s+/);
+          const rawRef = tokens[tokens.length - 1];
+          const cleanHash = rawRef.split('/').pop().split('?')[0];
+          const fullCdnUrl = rawRef.startsWith('http') ? rawRef : resolveCdnHash(cleanHash);
+          tokens[tokens.length - 1] = `${PROXY}/api/proxy?url=${encodeURIComponent(fullCdnUrl)}`;
+          return `${directive} ${tokens.join(' ')}`;
+        })
+        .join('
+');
     }
 
-    // Parse every newmtl block in .MTL and match against fallback texture list from avatar metadata
-    async function parseAndLoadMtl(mtlText, fallbackTextures = []) {
-      const matDefs = {};
-      let cur = null;
+    function createTrackedLoaderManager() {
+      let resolveAll;
+      let pending = 0;
+      const donePromise = new Promise((res) => { resolveAll = res; });
 
-      for (const rawLine of mtlText.split(/
-?
-/)) {
-        const line = rawLine.trim();
-        if (!line || line.startsWith('#')) continue;
-        const spaceIdx = line.search(/\s/);
-        if (spaceIdx === -1) continue;
-        const cmd = line.slice(0, spaceIdx);
-        const rest = line.slice(spaceIdx + 1).trim();
+      const manager = new THREE.LoadingManager();
+      manager.onStart = () => { pending++; };
+      manager.onLoad = () => { resolveAll(); };
+      manager.onError = () => {};
 
-        if (cmd === 'newmtl') {
-          cur = rest;
-          matDefs[cur] = { kd: [1, 1, 1], mapKd: null };
-        } else if (cur && cmd === 'Kd') {
-          const nums = rest.split(/\s+/).map(Number);
-          if (nums.length >= 3 && !nums.some(isNaN)) {
-            matDefs[cur].kd = [nums[0], nums[1], nums[2]];
-          }
-        } else if (cur && cmd === 'map_Kd') {
-          const parts = rest.split(/\s+/);
-          matDefs[cur].mapKd = parts[parts.length - 1];
-        }
-      }
+      manager.setURLModifier((url) => {
+        if (url.startsWith('blob:') || url.startsWith('data:') || url.startsWith(PROXY)) return url;
+        const cleanRef = url.split('/').pop().split('?')[0];
+        const fullCdnUrl = url.startsWith('http') ? url : resolveCdnHash(cleanRef);
+        return `${PROXY}/api/proxy?url=${encodeURIComponent(fullCdnUrl)}`;
+      });
 
-      const texCache = {};
-      const uniqueHashes = [...new Set(Object.values(matDefs).map((d) => d.mapKd).filter(Boolean))];
-      await Promise.all(
-        uniqueHashes.map(async (h) => {
-          texCache[h] = await fetchCdnTexture(h);
-        })
-      );
+      const waitUntilComplete = () => {
+        if (pending === 0) return Promise.resolve();
+        return Promise.race([
+          donePromise,
+          new Promise((res) => setTimeout(res, 10000))
+        ]);
+      };
 
-      // Also preload fallback textures from avatar metadata in case MTL omitted a hash
-      const fallbackCache = {};
-      await Promise.all(
-        fallbackTextures.map(async (url) => {
-          const h = url.split('/').pop();
-          if (!texCache[h]) {
-            fallbackCache[h] = await fetchCdnTexture(url);
-          }
-        })
-      );
+      return { manager, waitUntilComplete };
+    }
 
-      const materials = {};
-      for (const [name, def] of Object.entries(matDefs)) {
-        const cleanHash = def.mapKd ? def.mapKd.split('/').pop().split('?')[0] : null;
-        const tex = def.mapKd ? (texCache[def.mapKd] || fallbackCache[cleanHash]) : null;
-
-        const mat = new THREE.MeshStandardMaterial({
-          name,
-          roughness: 0.78,
-          metalness: 0.02,
+    function sanitizeMaterialsForExport(materialOrArray) {
+      const mats = Array.isArray(materialOrArray) ? materialOrArray : [materialOrArray];
+      return mats.map((oldMat) => {
+        const stdMat = new THREE.MeshStandardMaterial({
+          name: oldMat.name || 'AvatarMaterial',
+          color: oldMat.color ? oldMat.color.clone() : new THREE.Color(0xffffff),
+          roughness: 0.75,
+          metalness: 0.03,
           side: THREE.FrontSide
         });
 
-        if (tex) {
-          mat.map = tex;
-          mat.color.setHex(0xffffff);
-        } else {
-          mat.color.setRGB(def.kd[0], def.kd[1], def.kd[2], THREE.SRGBColorSpace);
+        if (oldMat.map && oldMat.map.image) {
+          const img = oldMat.map.image;
+          const isValidImage =
+            (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) ||
+            (img instanceof HTMLCanvasElement && img.width > 0) ||
+            (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap && img.width > 0);
+
+          if (isValidImage) {
+            const tex = oldMat.map.clone();
+            tex.flipY = oldMat.map.flipY;
+            tex.wrapS = oldMat.map.wrapS;
+            tex.wrapT = oldMat.map.wrapT;
+            tex.repeat.copy(oldMat.map.repeat);
+            tex.offset.copy(oldMat.map.offset);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.needsUpdate = true;
+            stdMat.map = tex;
+            stdMat.color.setHex(0xffffff);
+          }
         }
-        materials[name] = mat;
-      }
-
-      return materials;
+        return stdMat;
+      });
     }
 
-    // Recompute crisp faceted/smooth normals without corrupting Roblox's shared vertex normals
-    function prepareCleanGeometry(rawGeo, worldMatrix) {
-      const geo = rawGeo.clone();
-      geo.applyMatrix4(worldMatrix);
-      // Do NOT overwrite valid OBJ normals; only compute if completely missing
-      if (!geo.attributes.normal || geo.attributes.normal.count === 0) {
-        geo.computeVertexNormals();
-      }
-      return geo;
-    }
-
-    function autoRigAvatar(rawObj, materialMap) {
+    function autoRigAvatar(rawObj) {
       const box = new THREE.Box3().setFromObject(rawObj);
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
       box.getSize(size);
       box.getCenter(center);
 
-      // Center X/Z and place feet flat on Y = 0
       rawObj.position.set(-center.x, -box.min.y, -center.z);
       rawObj.updateMatrixWorld(true);
 
@@ -587,11 +560,14 @@
       containerGroup.add(root);
 
       const armThresholdX = w * 0.195;
-      const fallbackMat = new THREE.MeshStandardMaterial({ color: 0x1e2433, roughness: 0.78 });
 
       rawObj.traverse((child) => {
         if (!child.isMesh) return;
-        const geo = prepareCleanGeometry(child.geometry, child.matrixWorld);
+        const geo = child.geometry.clone();
+        geo.applyMatrix4(child.matrixWorld);
+        if (!geo.attributes.normal || geo.attributes.normal.count === 0) {
+          geo.computeVertexNormals();
+        }
 
         const pos = geo.attributes.position;
         const skinIndices = [];
@@ -642,14 +618,8 @@
         geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
         geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
 
-        let finalMat;
-        if (Array.isArray(child.material)) {
-          finalMat = child.material.map((m) => materialMap[m.name] || fallbackMat);
-        } else if (child.material && materialMap[child.material.name]) {
-          finalMat = materialMap[child.material.name];
-        } else {
-          finalMat = fallbackMat;
-        }
+        const cleanMats = sanitizeMaterialsForExport(child.material);
+        const finalMat = Array.isArray(child.material) ? cleanMats : cleanMats[0];
 
         const skinnedMesh = new THREE.SkinnedMesh(geo, finalMat);
         skinnedMesh.name = child.name || 'AvatarPart';
@@ -722,16 +692,25 @@
         if (!mtlRawRes.ok || !objRawRes.ok) throw new Error('Failed to fetch 3D asset files');
 
         const [mtlRawText, objText] = await Promise.all([mtlRawRes.text(), objRawRes.text()]);
-        const materialMap = await parseAndLoadMtl(mtlRawText, avatarData.textures || []);
+        const rewrittenMtl = rewriteMtlTextures(mtlRawText);
 
-        const objLoader = new OBJLoader();
+        const { manager, waitUntilComplete } = createTrackedLoaderManager();
+        const mtlLoader = new MTLLoader(manager);
+        mtlLoader.setCrossOrigin('anonymous');
+        const materials = mtlLoader.parse(rewrittenMtl, '');
+        materials.preload();
+
+        const objLoader = new OBJLoader(manager);
+        objLoader.setMaterials(materials);
         const rawObj = objLoader.parse(objText);
+
+        await waitUntilComplete();
 
         if (riggedModel) scene.remove(riggedModel);
         if (skeletonHelper) scene.remove(skeletonHelper);
 
         setStatus('Binding 18-bone skeleton...');
-        riggedModel = autoRigAvatar(rawObj, materialMap);
+        riggedModel = autoRigAvatar(rawObj);
         scene.add(riggedModel);
 
         skeletonHelper = new THREE.SkeletonHelper(riggedModel);
