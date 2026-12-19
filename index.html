@@ -159,7 +159,7 @@
     }
 
     .pill {
-      background: rgba(22, 25, 34, 0.88);
+      background: rgba(22, 25, 34, 0.92);
       backdrop-filter: blur(8px);
       border: 1px solid var(--panel-border);
       padding: 8px 12px;
@@ -170,6 +170,7 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      max-width: 100%;
     }
 
     .pill strong {
@@ -215,7 +216,7 @@
   <div id="viewport-wrap">
     <div id="viewer"></div>
     <div id="hud">
-      <div id="statusPill" class="pill">Ready — Enter a username or ID (e.g. <strong>builderman</strong> or <strong>156</strong>)</div>
+      <div id="statusPill" class="pill">Ready — Enter a username or ID (e.g. <strong>imkryptos</strong> or <strong>156</strong>)</div>
       <div class="toggle-group">
         <button id="bonesBtn" class="secondary" disabled>Bones: ON</button>
         <button id="poseBtn" class="secondary" disabled>Test Pose: OFF</button>
@@ -227,7 +228,6 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-    import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
     import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
     const PROXY = 'https://roblox.mysticzxd0.workers.dev';
@@ -259,11 +259,11 @@
     controls.target.set(0, 2.5, 0);
 
     // Lighting & Floor Grid
-    scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+    scene.add(new THREE.AmbientLight(0xffffff, 1.6));
     const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
     keyLight.position.set(5, 10, 7);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.8);
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.9);
     fillLight.position.set(-5, 4, -5);
     scene.add(fillLight);
 
@@ -282,7 +282,106 @@
       statusPill.innerHTML = msg;
     }
 
-    function autoRigAvatar(rawObj) {
+    // Resolve a Roblox CDN hash to its exact t0-t7.rbxcdn.com URL
+    function resolveCdnHash(hash) {
+      let i = 31;
+      for (let c = 0; c < hash.length; c++) i ^= hash.charCodeAt(c);
+      return `https://t${i % 8}.rbxcdn.com/${hash}`;
+    }
+
+    // Load a texture via proxy as an actual HTMLImageElement (fixes GLTFExporter & invisible mesh bug)
+    async function loadProxyTexture(cdnUrl) {
+      const res = await fetch(`${PROXY}/api/proxy?url=${encodeURIComponent(cdnUrl)}`);
+      if (!res.ok) return null;
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          const tex = new THREE.Texture(img);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.needsUpdate = true;
+          URL.revokeObjectURL(objectUrl);
+          resolve(tex);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve(null);
+        };
+        img.src = objectUrl;
+      });
+    }
+
+    // Parse MTL text manually so every material has valid image data and opaque fallback
+    async function buildMaterialsFromMtl(mtlText, fallbackTexUrls) {
+      const materials = {};
+      let currentName = 'default';
+      const lines = mtlText.split(/
+?
+/);
+      const texturePromises = {};
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        const parts = line.split(/\s+/);
+        const cmd = parts[0];
+
+        if (cmd === 'newmtl') {
+          currentName = parts.slice(1).join(' ');
+          materials[currentName] = new THREE.MeshStandardMaterial({
+            name: currentName,
+            color: 0xffffff,
+            roughness: 0.65,
+            metalness: 0.05,
+            side: THREE.DoubleSide,
+            transparent: false,
+            opacity: 1.0
+          });
+        } else if (cmd === 'Kd' && materials[currentName]) {
+          const r = parseFloat(parts[1]);
+          const g = parseFloat(parts[2]);
+          const b = parseFloat(parts[3]);
+          if (!isNaN(r) && !isNaN(g) && !isNaN(b)) {
+            materials[currentName].color.setRGB(r, g, b);
+          }
+        } else if (cmd === 'map_Kd' && materials[currentName]) {
+          const texRef = parts[parts.length - 1];
+          const texUrl = texRef.startsWith('http') ? texRef : resolveCdnHash(texRef);
+          const mat = materials[currentName];
+          // Reset base color to white so texture isn't darkened
+          mat.color.setHex(0xffffff);
+          if (!texturePromises[texUrl]) {
+            texturePromises[texUrl] = loadProxyTexture(texUrl);
+          }
+          texturePromises[texUrl].then((tex) => {
+            if (tex) {
+              mat.map = tex;
+              mat.needsUpdate = true;
+            }
+          });
+        }
+      }
+
+      await Promise.all(Object.values(texturePromises));
+
+      // Fallback: if MTL had no map_Kd entries, apply first available avatar texture
+      if (Object.keys(texturePromises).length === 0 && fallbackTexUrls && fallbackTexUrls.length > 0) {
+        const fallbackTex = await loadProxyTexture(fallbackTexUrls[0]);
+        if (fallbackTex) {
+          Object.values(materials).forEach((m) => {
+            m.map = fallbackTex;
+            m.needsUpdate = true;
+          });
+        }
+      }
+
+      return materials;
+    }
+
+    function autoRigAvatar(rawObj, materialMap) {
       const box = new THREE.Box3().setFromObject(rawObj);
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
@@ -296,7 +395,7 @@
       const h = size.y || 5.0;
       const w = size.x || 2.0;
 
-      // Standard Humanoid Rig Hierarchy (compatible with Blender, Unity & Godot)
+      // Standard 18-Bone Humanoid Rig Hierarchy
       const root = new THREE.Bone(); root.name = 'Root';
       const hips = new THREE.Bone(); hips.name = 'Hips'; hips.position.set(0, h * 0.48, 0);
       const spine = new THREE.Bone(); spine.name = 'Spine'; spine.position.set(0, h * 0.11, 0);
@@ -356,11 +455,17 @@
       containerGroup.add(root);
 
       const armThresholdX = w * 0.185;
+      const defaultMat = new THREE.MeshStandardMaterial({
+        color: 0xd1d5db,
+        roughness: 0.65,
+        side: THREE.DoubleSide
+      });
 
       rawObj.traverse((child) => {
         if (!child.isMesh) return;
         const geo = child.geometry.clone();
         geo.applyMatrix4(child.matrixWorld);
+        if (!geo.attributes.normal) geo.computeVertexNormals();
 
         const pos = geo.attributes.position;
         const skinIndices = [];
@@ -370,39 +475,29 @@
           const vx = pos.getX(i);
           const vy = pos.getY(i);
 
-          // Bone index mapping:
-          // 0:Root, 1:Hips, 2:Spine, 3:Chest, 4:Neck, 5:Head,
-          // 6:LUpperArm, 7:LLowerArm, 8:LHand,
-          // 9:RUpperArm, 10:RLowerArm, 11:RHand,
-          // 12:LUpperLeg, 13:LLowerLeg, 14:LFoot,
-          // 15:RUpperLeg, 16:RLowerLeg, 17:RFoot
           let idxA = 2;
           let idxB = 2;
           let weightA = 1.0;
 
           if (vy >= h * 0.77) {
-            idxA = 5; // Head & Hats
+            idxA = 5;
           } else if (vy >= h * 0.73) {
-            idxA = 4; idxB = 5; weightA = 0.5; // Neck blend
+            idxA = 4; idxB = 5; weightA = 0.5;
           } else if (vy >= h * 0.47) {
             if (vx > armThresholdX) {
-              // Left Arm
               if (vy > h * 0.62) { idxA = 6; }
               else if (vy > h * 0.52) { idxA = 7; idxB = 6; weightA = 0.85; }
               else { idxA = 8; idxB = 7; weightA = 0.85; }
             } else if (vx < -armThresholdX) {
-              // Right Arm
               if (vy > h * 0.62) { idxA = 9; }
               else if (vy > h * 0.52) { idxA = 10; idxB = 9; weightA = 0.85; }
               else { idxA = 11; idxB = 10; weightA = 0.85; }
             } else {
-              // Torso
               if (vy > h * 0.61) { idxA = 3; idxB = 2; weightA = 0.85; }
               else if (vy > h * 0.52) { idxA = 2; idxB = 1; weightA = 0.8; }
               else { idxA = 1; }
             }
           } else {
-            // Legs
             if (vx >= 0) {
               if (vy > h * 0.25) { idxA = 12; idxB = 1; weightA = 0.9; }
               else if (vy > h * 0.06) { idxA = 13; idxB = 12; weightA = 0.85; }
@@ -421,14 +516,20 @@
         geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
         geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
 
-        const mats = Array.isArray(child.material) ? child.material : [child.material];
-        mats.forEach((m) => {
-          m.side = THREE.DoubleSide;
-          if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-        });
+        // Map parsed MeshStandardMaterial(s) to geometry groups
+        let assignedMaterial;
+        if (Array.isArray(child.material)) {
+          assignedMaterial = child.material.map((m) => materialMap[m.name] || defaultMat);
+        } else if (child.material && materialMap[child.material.name]) {
+          assignedMaterial = materialMap[child.material.name];
+        } else {
+          const firstKey = Object.keys(materialMap)[0];
+          assignedMaterial = firstKey ? materialMap[firstKey] : defaultMat;
+        }
 
-        const skinnedMesh = new THREE.SkinnedMesh(geo, child.material);
+        const skinnedMesh = new THREE.SkinnedMesh(geo, assignedMaterial);
         skinnedMesh.name = child.name || 'AvatarPart';
+        skinnedMesh.frustumCulled = false;
         skinnedMesh.bind(skeleton);
         containerGroup.add(skinnedMesh);
       });
@@ -475,26 +576,30 @@
         const safeName = (userData.name || `user_${userData.id}`).replace(/[^a-zA-Z0-9_-]/g, '_');
         currentFilename = `${safeName}_rigged.glb`;
 
-        setStatus(`Requesting 3D avatar data for ID <strong>${userData.id}</strong>...`);
+        setStatus(`Fetching 3D avatar files for ID <strong>${userData.id}</strong>...`);
         const avatarRes = await fetch(`${PROXY}/api/avatar/${userData.id}`);
         const avatarData = await avatarRes.json();
         if (!avatarRes.ok || avatarData.error) throw new Error(avatarData.error || 'Avatar 3D data unavailable');
 
-        setStatus('Downloading materials, textures & 3D mesh...');
-        const mtlLoader = new MTLLoader();
-        mtlLoader.setResourcePath(`${PROXY}/api/proxy?url=`);
-        const materials = await mtlLoader.loadAsync(`${PROXY}/api/proxy?url=${encodeURIComponent(avatarData.mtlUrl)}`);
-        materials.preload();
+        setStatus('Downloading 3D mesh & textures...');
+        const [mtlRes, objRes] = await Promise.all([
+          fetch(`${PROXY}/api/proxy?url=${encodeURIComponent(avatarData.mtlUrl)}`),
+          fetch(`${PROXY}/api/proxy?url=${encodeURIComponent(avatarData.objUrl)}`)
+        ]);
+
+        if (!mtlRes.ok || !objRes.ok) throw new Error('Failed to download OBJ/MTL files');
+
+        const [mtlText, objText] = await Promise.all([mtlRes.text(), objRes.text()]);
+        const materialMap = await buildMaterialsFromMtl(mtlText, avatarData.textures);
 
         const objLoader = new OBJLoader();
-        objLoader.setMaterials(materials);
-        const rawObj = await objLoader.loadAsync(`${PROXY}/api/proxy?url=${encodeURIComponent(avatarData.objUrl)}`);
+        const rawObj = objLoader.parse(objText);
 
         if (riggedModel) scene.remove(riggedModel);
         if (skeletonHelper) scene.remove(skeletonHelper);
 
-        setStatus('Building humanoid skeleton & weighting mesh...');
-        riggedModel = autoRigAvatar(rawObj);
+        setStatus('Binding 3D mesh to skeleton...');
+        riggedModel = autoRigAvatar(rawObj, materialMap);
         scene.add(riggedModel);
 
         skeletonHelper = new THREE.SkeletonHelper(riggedModel);
