@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AvatarRig 3D — Rigged 3D Character Exporter</title>
+  <style>
+    :root {
+      --bg: #0d0f14;
+      --panel: #161922;
+      --panel-border: #262b38;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --success: #10b981;
+      --danger: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      background-color: var(--panel);
+      border-bottom: 1px solid var(--panel-border);
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      z-index: 10;
+    }
+
+    .brand {
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-right: auto;
+    }
+
+    .brand span {
+      background: var(--accent);
+      color: #fff;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      width: 100%;
+    }
+
+    @media (min-width: 768px) {
+      .controls-row {
+        width: auto;
+      }
+    }
+
+    input {
+      background: #0d0f14;
+      border: 1px solid var(--panel-border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 14px;
+      flex: 1;
+      min-width: 170px;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: var(--accent);
+    }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, opacity 0.15s ease;
+      white-space: nowrap;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.secondary {
+      background: #232836;
+    }
+
+    button.secondary:hover:not(:disabled) {
+      background: #2e3547;
+    }
+
+    button.download {
+      background: var(--success);
+    }
+
+    button.download:hover:not(:disabled) {
+      background: #059669;
+    }
+
+    #viewport-wrap {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    #viewer {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+    }
+
+    #hud {
+      position: absolute;
+      bottom: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+    }
+
+    .pill {
+      background: rgba(22, 25, 34, 0.88);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--panel-border);
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      color: var(--muted);
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill strong {
+      color: #fff;
+    }
+
+    .pill.error {
+      border-color: var(--danger);
+      color: #fca5a5;
+    }
+
+    .pill.ready {
+      border-color: var(--success);
+      color: #6ee7b7;
+    }
+
+    .toggle-group {
+      display: flex;
+      gap: 6px;
+      pointer-events: auto;
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <header>
+    <div class="brand">AvatarRig 3D <span>Auto-Rigged .GLB</span></div>
+    <div class="controls-row">
+      <input id="userInput" type="text" placeholder="Username or User ID" autocomplete="off" />
+      <button id="loadBtn">Fetch &amp; Rig</button>
+      <button id="exportBtn" class="download" disabled>Download .GLB</button>
+    </div>
+  </header>
+
+  <div id="viewport-wrap">
+    <div id="viewer"></div>
+    <div id="hud">
+      <div id="statusPill" class="pill">Ready — Enter a username or ID (e.g. <strong>builderman</strong> or <strong>156</strong>)</div>
+      <div class="toggle-group">
+        <button id="bonesBtn" class="secondary" disabled>Bones: ON</button>
+        <button id="poseBtn" class="secondary" disabled>Test Pose: OFF</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+    import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+    const PROXY = 'https://roblox.mysticzxd0.workers.dev';
+
+    const container = document.getElementById('viewer');
+    const userInput = document.getElementById('userInput');
+    const loadBtn = document.getElementById('loadBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const bonesBtn = document.getElementById('bonesBtn');
+    const poseBtn = document.getElementById('poseBtn');
+    const statusPill = document.getElementById('statusPill');
+
+    // Scene, Camera, Renderer
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0d0f14);
+
+    const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
+    camera.position.set(0, 3.2, 8.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.target.set(0, 2.5, 0);
+
+    // Lighting & Floor Grid
+    scene.add(new THREE.AmbientLight(0xffffff, 1.4));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.0);
+    keyLight.position.set(5, 10, 7);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.8);
+    fillLight.position.set(-5, 4, -5);
+    scene.add(fillLight);
+
+    const grid = new THREE.GridHelper(12, 12, 0x262b38, 0x181c26);
+    scene.add(grid);
+
+    let riggedModel = null;
+    let skeletonHelper = null;
+    let activeBones = {};
+    let currentFilename = 'rigged_avatar.glb';
+    let showBones = true;
+    let testPose = false;
+
+    function setStatus(msg, state = '') {
+      statusPill.className = 'pill' + (state ? ` ${state}` : '');
+      statusPill.innerHTML = msg;
+    }
+
+    function autoRigAvatar(rawObj) {
+      const box = new THREE.Box3().setFromObject(rawObj);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      // Center X/Z and place feet flat on Y = 0
+      rawObj.position.set(-center.x, -box.min.y, -center.z);
+      rawObj.updateMatrixWorld(true);
+
+      const h = size.y || 5.0;
+      const w = size.x || 2.0;
+
+      // Standard Humanoid Rig Hierarchy (compatible with Blender, Unity & Godot)
+      const root = new THREE.Bone(); root.name = 'Root';
+      const hips = new THREE.Bone(); hips.name = 'Hips'; hips.position.set(0, h * 0.48, 0);
+      const spine = new THREE.Bone(); spine.name = 'Spine'; spine.position.set(0, h * 0.11, 0);
+      const chest = new THREE.Bone(); chest.name = 'Chest'; chest.position.set(0, h * 0.14, 0);
+      const neck = new THREE.Bone(); neck.name = 'Neck'; neck.position.set(0, h * 0.12, 0);
+      const head = new THREE.Bone(); head.name = 'Head'; head.position.set(0, h * 0.05, 0);
+
+      const shoulderOffset = w * 0.27;
+      const hipOffset = w * 0.11;
+
+      const leftUpperArm = new THREE.Bone(); leftUpperArm.name = 'LeftUpperArm'; leftUpperArm.position.set(shoulderOffset, h * 0.09, 0);
+      const leftLowerArm = new THREE.Bone(); leftLowerArm.name = 'LeftLowerArm'; leftLowerArm.position.set(0, -h * 0.15, 0);
+      const leftHand = new THREE.Bone(); leftHand.name = 'LeftHand'; leftHand.position.set(0, -h * 0.13, 0);
+
+      const rightUpperArm = new THREE.Bone(); rightUpperArm.name = 'RightUpperArm'; rightUpperArm.position.set(-shoulderOffset, h * 0.09, 0);
+      const rightLowerArm = new THREE.Bone(); rightLowerArm.name = 'RightLowerArm'; rightLowerArm.position.set(0, -h * 0.15, 0);
+      const rightHand = new THREE.Bone(); rightHand.name = 'RightHand'; rightHand.position.set(0, -h * 0.13, 0);
+
+      const leftUpperLeg = new THREE.Bone(); leftUpperLeg.name = 'LeftUpperLeg'; leftUpperLeg.position.set(hipOffset, 0, 0);
+      const leftLowerLeg = new THREE.Bone(); leftLowerLeg.name = 'LeftLowerLeg'; leftLowerLeg.position.set(0, -h * 0.22, 0);
+      const leftFoot = new THREE.Bone(); leftFoot.name = 'LeftFoot'; leftFoot.position.set(0, -h * 0.22, 0);
+
+      const rightUpperLeg = new THREE.Bone(); rightUpperLeg.name = 'RightUpperLeg'; rightUpperLeg.position.set(-hipOffset, 0, 0);
+      const rightLowerLeg = new THREE.Bone(); rightLowerLeg.name = 'RightLowerLeg'; rightLowerLeg.position.set(0, -h * 0.22, 0);
+      const rightFoot = new THREE.Bone(); rightFoot.name = 'RightFoot'; rightFoot.position.set(0, -h * 0.22, 0);
+
+      root.add(hips);
+      hips.add(spine, leftUpperLeg, rightUpperLeg);
+      spine.add(chest);
+      chest.add(neck, leftUpperArm, rightUpperArm);
+      neck.add(head);
+
+      leftUpperArm.add(leftLowerArm);
+      leftLowerArm.add(leftHand);
+      rightUpperArm.add(rightLowerArm);
+      rightLowerArm.add(rightHand);
+
+      leftUpperLeg.add(leftLowerLeg);
+      leftLowerLeg.add(leftFoot);
+      rightUpperLeg.add(rightLowerLeg);
+      rightLowerLeg.add(rightFoot);
+
+      const bones = [
+        root, hips, spine, chest, neck, head,
+        leftUpperArm, leftLowerArm, leftHand,
+        rightUpperArm, rightLowerArm, rightHand,
+        leftUpperLeg, leftLowerLeg, leftFoot,
+        rightUpperLeg, rightLowerLeg, rightFoot
+      ];
+
+      activeBones = {};
+      bones.forEach((b) => { activeBones[b.name] = b; });
+
+      const skeleton = new THREE.Skeleton(bones);
+      const containerGroup = new THREE.Group();
+      containerGroup.name = 'RiggedAvatar';
+      containerGroup.add(root);
+
+      const armThresholdX = w * 0.185;
+
+      rawObj.traverse((child) => {
+        if (!child.isMesh) return;
+        const geo = child.geometry.clone();
+        geo.applyMatrix4(child.matrixWorld);
+
+        const pos = geo.attributes.position;
+        const skinIndices = [];
+        const skinWeights = [];
+
+        for (let i = 0; i < pos.count; i++) {
+          const vx = pos.getX(i);
+          const vy = pos.getY(i);
+
+          // Bone index mapping:
+          // 0:Root, 1:Hips, 2:Spine, 3:Chest, 4:Neck, 5:Head,
+          // 6:LUpperArm, 7:LLowerArm, 8:LHand,
+          // 9:RUpperArm, 10:RLowerArm, 11:RHand,
+          // 12:LUpperLeg, 13:LLowerLeg, 14:LFoot,
+          // 15:RUpperLeg, 16:RLowerLeg, 17:RFoot
+          let idxA = 2;
+          let idxB = 2;
+          let weightA = 1.0;
+
+          if (vy >= h * 0.77) {
+            idxA = 5; // Head & Hats
+          } else if (vy >= h * 0.73) {
+            idxA = 4; idxB = 5; weightA = 0.5; // Neck blend
+          } else if (vy >= h * 0.47) {
+            if (vx > armThresholdX) {
+              // Left Arm
+              if (vy > h * 0.62) { idxA = 6; }
+              else if (vy > h * 0.52) { idxA = 7; idxB = 6; weightA = 0.85; }
+              else { idxA = 8; idxB = 7; weightA = 0.85; }
+            } else if (vx < -armThresholdX) {
+              // Right Arm
+              if (vy > h * 0.62) { idxA = 9; }
+              else if (vy > h * 0.52) { idxA = 10; idxB = 9; weightA = 0.85; }
+              else { idxA = 11; idxB = 10; weightA = 0.85; }
+            } else {
+              // Torso
+              if (vy > h * 0.61) { idxA = 3; idxB = 2; weightA = 0.85; }
+              else if (vy > h * 0.52) { idxA = 2; idxB = 1; weightA = 0.8; }
+              else { idxA = 1; }
+            }
+          } else {
+            // Legs
+            if (vx >= 0) {
+              if (vy > h * 0.25) { idxA = 12; idxB = 1; weightA = 0.9; }
+              else if (vy > h * 0.06) { idxA = 13; idxB = 12; weightA = 0.85; }
+              else { idxA = 14; idxB = 13; weightA = 0.85; }
+            } else {
+              if (vy > h * 0.25) { idxA = 15; idxB = 1; weightA = 0.9; }
+              else if (vy > h * 0.06) { idxA = 16; idxB = 15; weightA = 0.85; }
+              else { idxA = 17; idxB = 16; weightA = 0.85; }
+            }
+          }
+
+          skinIndices.push(idxA, idxB, 0, 0);
+          skinWeights.push(weightA, 1.0 - weightA, 0, 0);
+        }
+
+        geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+        geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        mats.forEach((m) => {
+          m.side = THREE.DoubleSide;
+          if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+        });
+
+        const skinnedMesh = new THREE.SkinnedMesh(geo, child.material);
+        skinnedMesh.name = child.name || 'AvatarPart';
+        skinnedMesh.bind(skeleton);
+        containerGroup.add(skinnedMesh);
+      });
+
+      containerGroup.updateMatrixWorld(true);
+      return containerGroup;
+    }
+
+    function applyTestPose(enabled) {
+      if (!activeBones.LeftUpperArm) return;
+      if (enabled) {
+        activeBones.LeftUpperArm.rotation.z = 0.65;
+        activeBones.LeftLowerArm.rotation.z = 0.45;
+        activeBones.RightUpperArm.rotation.z = -0.35;
+        activeBones.LeftUpperLeg.rotation.x = -0.25;
+        activeBones.LeftLowerLeg.rotation.x = 0.35;
+        activeBones.RightUpperLeg.rotation.x = 0.2;
+        activeBones.Head.rotation.y = 0.25;
+      } else {
+        Object.values(activeBones).forEach((b) => b.rotation.set(0, 0, 0));
+      }
+    }
+
+    async function loadAvatar() {
+      const query = userInput.value.trim();
+      if (!query) {
+        setStatus('Please enter a username or User ID.', 'error');
+        return;
+      }
+
+      loadBtn.disabled = true;
+      exportBtn.disabled = true;
+      bonesBtn.disabled = true;
+      poseBtn.disabled = true;
+      testPose = false;
+      poseBtn.textContent = 'Test Pose: OFF';
+
+      try {
+        setStatus(`Looking up <strong>${query}</strong>...`);
+        const userRes = await fetch(`${PROXY}/api/user/${encodeURIComponent(query)}`);
+        const userData = await userRes.json();
+        if (!userRes.ok || userData.error) throw new Error(userData.error || 'User lookup failed');
+
+        const safeName = (userData.name || `user_${userData.id}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+        currentFilename = `${safeName}_rigged.glb`;
+
+        setStatus(`Requesting 3D avatar data for ID <strong>${userData.id}</strong>...`);
+        const avatarRes = await fetch(`${PROXY}/api/avatar/${userData.id}`);
+        const avatarData = await avatarRes.json();
+        if (!avatarRes.ok || avatarData.error) throw new Error(avatarData.error || 'Avatar 3D data unavailable');
+
+        setStatus('Downloading materials, textures & 3D mesh...');
+        const mtlLoader = new MTLLoader();
+        mtlLoader.setResourcePath(`${PROXY}/api/proxy?url=`);
+        const materials = await mtlLoader.loadAsync(`${PROXY}/api/proxy?url=${encodeURIComponent(avatarData.mtlUrl)}`);
+        materials.preload();
+
+        const objLoader = new OBJLoader();
+        objLoader.setMaterials(materials);
+        const rawObj = await objLoader.loadAsync(`${PROXY}/api/proxy?url=${encodeURIComponent(avatarData.objUrl)}`);
+
+        if (riggedModel) scene.remove(riggedModel);
+        if (skeletonHelper) scene.remove(skeletonHelper);
+
+        setStatus('Building humanoid skeleton & weighting mesh...');
+        riggedModel = autoRigAvatar(rawObj);
+        scene.add(riggedModel);
+
+        skeletonHelper = new THREE.SkeletonHelper(riggedModel);
+        skeletonHelper.visible = showBones;
+        scene.add(skeletonHelper);
+
+        const box = new THREE.Box3().setFromObject(riggedModel);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        controls.target.copy(center);
+        camera.position.set(0, center.y + size.y * 0.1, Math.max(size.y * 1.65, 5));
+        controls.update();
+
+        exportBtn.disabled = false;
+        bonesBtn.disabled = false;
+        poseBtn.disabled = false;
+        setStatus(`Rigged & ready! (<strong>${safeName}</strong> • 18 Bones)`, 'ready');
+      } catch (err) {
+        setStatus(`Error: ${err.message}`, 'error');
+      } finally {
+        loadBtn.disabled = false;
+      }
+    }
+
+    loadBtn.addEventListener('click', loadAvatar);
+    userInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') loadAvatar();
+    });
+
+    bonesBtn.addEventListener('click', () => {
+      showBones = !showBones;
+      if (skeletonHelper) skeletonHelper.visible = showBones;
+      bonesBtn.textContent = `Bones: ${showBones ? 'ON' : 'OFF'}`;
+    });
+
+    poseBtn.addEventListener('click', () => {
+      testPose = !testPose;
+      applyTestPose(testPose);
+      poseBtn.textContent = `Test Pose: ${testPose ? 'ON' : 'OFF'}`;
+    });
+
+    exportBtn.addEventListener('click', () => {
+      if (!riggedModel) return;
+      const wasPosed = testPose;
+      if (wasPosed) applyTestPose(false);
+
+      setStatus('Exporting rigged .GLB file...');
+      const exporter = new GLTFExporter();
+      exporter.parse(
+        riggedModel,
+        (glb) => {
+          if (wasPosed) applyTestPose(true);
+          const blob = new Blob([glb], { type: 'model/gltf-binary' });
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = currentFilename;
+          link.click();
+          URL.revokeObjectURL(link.href);
+          setStatus(`Downloaded <strong>${currentFilename}</strong>`, 'ready');
+        },
+        (err) => {
+          if (wasPosed) applyTestPose(true);
+          setStatus(`Export failed: ${err.message}`, 'error');
+        },
+        { binary: true }
+      );
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
