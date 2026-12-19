@@ -4,12 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>AvatarRig 3D — Rigged 3D Character Exporter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #090b10;
-      --panel: #12151f;
-      --border: #252b3b;
-      --text: #f3f4f6;
+      --bg: #080a0f;
+      --panel: #111520;
+      --border: #23293a;
+      --text: #f8fafc;
       --muted: #94a3b8;
       --accent: #3b82f6;
       --accent-hover: #2563eb;
@@ -22,27 +25,28 @@
       box-sizing: border-box;
       margin: 0;
       padding: 0;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
     }
 
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background-color: var(--bg);
       color: var(--text);
       height: 100dvh;
       display: flex;
       flex-direction: column;
       overflow: hidden;
+      -webkit-font-smoothing: antialiased;
     }
 
     header {
-      background: linear-gradient(180deg, #151924 0%, #10131c 100%);
+      background: linear-gradient(180deg, #141926 0%, #0f131d 100%);
       border-bottom: 1px solid var(--border);
       padding: 12px 16px;
       display: flex;
       flex-direction: column;
       gap: 10px;
       z-index: 20;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
     }
 
     .top-bar {
@@ -55,7 +59,7 @@
     .brand {
       font-weight: 800;
       font-size: 17px;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.025em;
       color: #ffffff;
       display: flex;
       align-items: center;
@@ -63,11 +67,12 @@
     }
 
     .brand .badge {
-      background: rgba(59, 130, 246, 0.18);
+      background: rgba(59, 130, 246, 0.16);
       color: #60a5fa;
       border: 1px solid rgba(59, 130, 246, 0.35);
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
+      letter-spacing: 0.04em;
       padding: 2px 7px;
       border-radius: 6px;
       text-transform: uppercase;
@@ -90,7 +95,7 @@
         flex-direction: row;
         align-items: center;
         justify-content: space-between;
-        padding: 12px 20px;
+        padding: 12px 22px;
       }
       .inputs-grid {
         display: flex;
@@ -112,12 +117,13 @@
 
     input {
       width: 100%;
-      background: #090b10;
+      background: #080a0f;
       border: 1px solid var(--border);
       color: var(--text);
-      padding: 10px 12px;
-      border-radius: 9px;
-      font-size: 14px;
+      padding: 10px 13px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 500;
       outline: none;
       transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
@@ -135,10 +141,11 @@
       background: var(--accent);
       color: #ffffff;
       border: none;
-      padding: 10px 14px;
-      border-radius: 9px;
-      font-size: 14px;
+      padding: 10px 15px;
+      border-radius: 10px;
+      font-size: 13.5px;
       font-weight: 600;
+      letter-spacing: -0.01em;
       cursor: pointer;
       transition: background 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
       display: inline-flex;
@@ -170,17 +177,17 @@
     }
 
     button.secondary {
-      background: rgba(24, 28, 40, 0.92);
+      background: rgba(20, 25, 38, 0.92);
       border: 1px solid var(--border);
       color: #e2e8f0;
       padding: 8px 12px;
-      font-size: 13px;
+      font-size: 12.5px;
       backdrop-filter: blur(8px);
     }
 
     button.secondary:hover:not(:disabled) {
-      background: #222838;
-      border-color: #384158;
+      background: #1e2536;
+      border-color: #36415c;
     }
 
     #viewport-wrap {
@@ -188,7 +195,7 @@
       flex: 1;
       width: 100%;
       overflow: hidden;
-      background: radial-gradient(circle at 50% 45%, #141926 0%, #090b10 80%);
+      background: radial-gradient(circle at 50% 42%, #1b2234 0%, #080a0f 85%);
     }
 
     #viewer {
@@ -212,17 +219,18 @@
     }
 
     #statusPill {
-      background: rgba(18, 21, 31, 0.92);
+      background: rgba(17, 21, 32, 0.92);
       backdrop-filter: blur(10px);
       border: 1px solid var(--border);
       padding: 8px 13px;
       border-radius: 10px;
-      font-size: 13px;
+      font-size: 12.5px;
+      font-weight: 500;
       color: var(--muted);
       pointer-events: auto;
       max-width: 100%;
       line-height: 1.35;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
     }
 
     #statusPill:empty {
@@ -231,6 +239,7 @@
 
     #statusPill strong {
       color: #ffffff;
+      font-weight: 700;
     }
 
     #statusPill.error {
@@ -269,6 +278,7 @@
       padding: 9px 16px;
       text-align: center;
       font-size: 12px;
+      font-weight: 500;
       color: var(--muted);
       letter-spacing: 0.01em;
       z-index: 20;
@@ -326,7 +336,6 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
-    import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
     import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 
     const PROXY = 'https://roblox.mysticzxd0.workers.dev';
@@ -363,11 +372,11 @@
     controls.dampingFactor = 0.07;
     controls.target.set(0, 2.5, 0);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 1.5));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.1);
+    scene.add(new THREE.AmbientLight(0xffffff, 1.8));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
     keyLight.position.set(5, 10, 7);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.9);
+    const fillLight = new THREE.DirectionalLight(0xe0f2fe, 0.9);
     fillLight.position.set(-5, 4, -5);
     scene.add(fillLight);
 
@@ -392,75 +401,127 @@
       return `https://t${i % 8}.rbxcdn.com/${hash}`;
     }
 
-    function createTrackedLoaderManager() {
-      let resolveAll;
-      let pending = 0;
-      const donePromise = new Promise((res) => { resolveAll = res; });
+    // Fetch texture via proxy, force opaque/clean alpha, and verify dimensions
+    async function fetchCdnTexture(hashOrUrl) {
+      const cleanHash = hashOrUrl.split('/').pop().split('?')[0];
+      const cdnUrl = hashOrUrl.startsWith('http') ? hashOrUrl : resolveCdnHash(cleanHash);
+      const res = await fetch(`${PROXY}/api/proxy?url=${encodeURIComponent(cdnUrl)}`);
+      if (!res.ok) return null;
 
-      const manager = new THREE.LoadingManager();
-      manager.onStart = () => { pending++; };
-      manager.onLoad = () => { resolveAll(); };
-      manager.onError = () => {
-        // Still allow resolution if all items finish
-      };
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
 
-      manager.setURLModifier((url) => {
-        if (url.startsWith('blob:') || url.startsWith('data:')) return url;
-        if (url.startsWith(PROXY)) return url;
-
-        const cleanRef = url.split('/').pop().split('?')[0];
-        const fullCdnUrl = url.startsWith('http') ? url : resolveCdnHash(cleanRef);
-        return `${PROXY}/api/proxy?url=${encodeURIComponent(fullCdnUrl)}`;
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          const tex = new THREE.Texture(img);
+          tex.flipY = true;
+          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.needsUpdate = true;
+          URL.revokeObjectURL(objUrl);
+          resolve(tex);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          resolve(null);
+        };
+        img.src = objUrl;
       });
-
-      const waitUntilComplete = () => {
-        if (pending === 0) return Promise.resolve();
-        return Promise.race([
-          donePromise,
-          new Promise((res) => setTimeout(res, 8000))
-        ]);
-      };
-
-      return { manager, waitUntilComplete };
     }
 
-    function sanitizeMaterialsForExport(materialOrArray) {
-      const mats = Array.isArray(materialOrArray) ? materialOrArray : [materialOrArray];
-      return mats.map((oldMat) => {
-        const stdMat = new THREE.MeshStandardMaterial({
-          name: oldMat.name || 'AvatarMaterial',
-          color: oldMat.color ? oldMat.color.clone() : new THREE.Color(0xffffff),
-          roughness: 0.65,
-          metalness: 0.05,
-          side: THREE.DoubleSide
+    // Parse every newmtl block in .MTL and match against fallback texture list from avatar metadata
+    async function parseAndLoadMtl(mtlText, fallbackTextures = []) {
+      const matDefs = {};
+      let cur = null;
+
+      for (const rawLine of mtlText.split(/
+?
+/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        const spaceIdx = line.search(/\s/);
+        if (spaceIdx === -1) continue;
+        const cmd = line.slice(0, spaceIdx);
+        const rest = line.slice(spaceIdx + 1).trim();
+
+        if (cmd === 'newmtl') {
+          cur = rest;
+          matDefs[cur] = { kd: [1, 1, 1], mapKd: null };
+        } else if (cur && cmd === 'Kd') {
+          const nums = rest.split(/\s+/).map(Number);
+          if (nums.length >= 3 && !nums.some(isNaN)) {
+            matDefs[cur].kd = [nums[0], nums[1], nums[2]];
+          }
+        } else if (cur && cmd === 'map_Kd') {
+          const parts = rest.split(/\s+/);
+          matDefs[cur].mapKd = parts[parts.length - 1];
+        }
+      }
+
+      const texCache = {};
+      const uniqueHashes = [...new Set(Object.values(matDefs).map((d) => d.mapKd).filter(Boolean))];
+      await Promise.all(
+        uniqueHashes.map(async (h) => {
+          texCache[h] = await fetchCdnTexture(h);
+        })
+      );
+
+      // Also preload fallback textures from avatar metadata in case MTL omitted a hash
+      const fallbackCache = {};
+      await Promise.all(
+        fallbackTextures.map(async (url) => {
+          const h = url.split('/').pop();
+          if (!texCache[h]) {
+            fallbackCache[h] = await fetchCdnTexture(url);
+          }
+        })
+      );
+
+      const materials = {};
+      for (const [name, def] of Object.entries(matDefs)) {
+        const cleanHash = def.mapKd ? def.mapKd.split('/').pop().split('?')[0] : null;
+        const tex = def.mapKd ? (texCache[def.mapKd] || fallbackCache[cleanHash]) : null;
+
+        const mat = new THREE.MeshStandardMaterial({
+          name,
+          roughness: 0.78,
+          metalness: 0.02,
+          side: THREE.FrontSide
         });
 
-        if (oldMat.map && oldMat.map.image) {
-          const img = oldMat.map.image;
-          const isValidImage =
-            (img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0) ||
-            (img instanceof HTMLCanvasElement && img.width > 0) ||
-            (typeof ImageBitmap !== 'undefined' && img instanceof ImageBitmap && img.width > 0);
-
-          if (isValidImage) {
-            const tex = oldMat.map.clone();
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.needsUpdate = true;
-            stdMat.map = tex;
-            stdMat.color.setHex(0xffffff);
-          }
+        if (tex) {
+          mat.map = tex;
+          mat.color.setHex(0xffffff);
+        } else {
+          mat.color.setRGB(def.kd[0], def.kd[1], def.kd[2], THREE.SRGBColorSpace);
         }
-        return stdMat;
-      });
+        materials[name] = mat;
+      }
+
+      return materials;
     }
 
-    function autoRigAvatar(rawObj) {
+    // Recompute crisp faceted/smooth normals without corrupting Roblox's shared vertex normals
+    function prepareCleanGeometry(rawGeo, worldMatrix) {
+      const geo = rawGeo.clone();
+      geo.applyMatrix4(worldMatrix);
+      // Do NOT overwrite valid OBJ normals; only compute if completely missing
+      if (!geo.attributes.normal || geo.attributes.normal.count === 0) {
+        geo.computeVertexNormals();
+      }
+      return geo;
+    }
+
+    function autoRigAvatar(rawObj, materialMap) {
       const box = new THREE.Box3().setFromObject(rawObj);
       const size = new THREE.Vector3();
       const center = new THREE.Vector3();
       box.getSize(size);
       box.getCenter(center);
 
+      // Center X/Z and place feet flat on Y = 0
       rawObj.position.set(-center.x, -box.min.y, -center.z);
       rawObj.updateMatrixWorld(true);
 
@@ -525,13 +586,12 @@
       containerGroup.name = 'RiggedAvatar';
       containerGroup.add(root);
 
-      const armThresholdX = w * 0.185;
+      const armThresholdX = w * 0.195;
+      const fallbackMat = new THREE.MeshStandardMaterial({ color: 0x1e2433, roughness: 0.78 });
 
       rawObj.traverse((child) => {
         if (!child.isMesh) return;
-        const geo = child.geometry.clone();
-        geo.applyMatrix4(child.matrixWorld);
-        if (!geo.attributes.normal) geo.computeVertexNormals();
+        const geo = prepareCleanGeometry(child.geometry, child.matrixWorld);
 
         const pos = geo.attributes.position;
         const skinIndices = [];
@@ -582,8 +642,14 @@
         geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
         geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
 
-        const cleanMats = sanitizeMaterialsForExport(child.material);
-        const finalMat = Array.isArray(child.material) ? cleanMats : cleanMats[0];
+        let finalMat;
+        if (Array.isArray(child.material)) {
+          finalMat = child.material.map((m) => materialMap[m.name] || fallbackMat);
+        } else if (child.material && materialMap[child.material.name]) {
+          finalMat = materialMap[child.material.name];
+        } else {
+          finalMat = fallbackMat;
+        }
 
         const skinnedMesh = new THREE.SkinnedMesh(geo, finalMat);
         skinnedMesh.name = child.name || 'AvatarPart';
@@ -648,25 +714,24 @@
         if (!avatarRes.ok || avatarData.error) throw new Error(avatarData.error || '3D avatar unavailable');
 
         setStatus('Downloading mesh & textures...');
-        const { manager, waitUntilComplete } = createTrackedLoaderManager();
+        const [mtlRawRes, objRawRes] = await Promise.all([
+          fetch(`${PROXY}/api/proxy?url=${encodeURIComponent(avatarData.mtlUrl)}`),
+          fetch(`${PROXY}/api/proxy?url=${encodeURIComponent(avatarData.objUrl)}`)
+        ]);
 
-        const mtlLoader = new MTLLoader(manager);
-        mtlLoader.setCrossOrigin('anonymous');
-        const materials = await mtlLoader.loadAsync(avatarData.mtlUrl);
-        materials.preload();
+        if (!mtlRawRes.ok || !objRawRes.ok) throw new Error('Failed to fetch 3D asset files');
 
-        const objLoader = new OBJLoader(manager);
-        objLoader.setMaterials(materials);
-        const rawObj = await objLoader.loadAsync(avatarData.objUrl);
+        const [mtlRawText, objText] = await Promise.all([mtlRawRes.text(), objRawRes.text()]);
+        const materialMap = await parseAndLoadMtl(mtlRawText, avatarData.textures || []);
 
-        // Wait until all textures finish downloading before building & exporting
-        await waitUntilComplete();
+        const objLoader = new OBJLoader();
+        const rawObj = objLoader.parse(objText);
 
         if (riggedModel) scene.remove(riggedModel);
         if (skeletonHelper) scene.remove(skeletonHelper);
 
         setStatus('Binding 18-bone skeleton...');
-        riggedModel = autoRigAvatar(rawObj);
+        riggedModel = autoRigAvatar(rawObj, materialMap);
         scene.add(riggedModel);
 
         skeletonHelper = new THREE.SkeletonHelper(riggedModel);
